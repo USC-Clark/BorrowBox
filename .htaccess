@@ -1,0 +1,52 @@
+# --- Hide Apache version in error pages ---
+ServerSignature Off
+
+# --- No directory listings ---
+Options -Indexes
+
+RewriteEngine On
+
+# --- Force HTTPS ---
+RewriteCond %{HTTPS} off
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+# --- Block dotfiles (.env, .git, .htaccess, etc.) ---
+RewriteRule (^|/)\.(?!well-known/) - [F,L]
+
+# --- Block Node project files from being served by Apache ---
+RewriteRule ^node_modules(/|$) - [F,L]
+RewriteRule ^(server\.js|package\.json|package-lock\.json)$ - [F,L]
+
+# --- Proxy API & uploads to Node (run with: PORT=3109 node server.js) ---
+RewriteRule ^api/(.*)$ http://127.0.0.1:3109/api/$1 [P,L]
+RewriteRule ^uploads/(.*)$ http://127.0.0.1:3109/uploads/$1 [P,L]
+
+<IfModule mod_headers.c>
+    # Tell Node the original protocol
+    RequestHeader set X-Forwarded-Proto "https"
+
+    # Security headers
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# --- Friendly page when Node is down ---
+ErrorDocument 502 /maintenance.html
+ErrorDocument 503 /maintenance.html
+
+# --- Compression ---
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml
+</IfModule>
+
+# --- Cache static assets ---
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css "access plus 7 days"
+    ExpiresByType application/javascript "access plus 7 days"
+    ExpiresByType image/png "access plus 30 days"
+    ExpiresByType image/jpeg "access plus 30 days"
+    ExpiresByType image/svg+xml "access plus 30 days"
+    ExpiresByType text/html "access plus 0 seconds"
+</IfModule>
