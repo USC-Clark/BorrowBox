@@ -7,7 +7,7 @@ function escapeHtml(value) {
 async function apiRequest(url, options = {}) {
     const response = await fetch(url, options);
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.message || "The request could not be completed.");
+    if (!response.ok) throw new Error(data.message || `Request failed with status ${response.status}.`);
     return data;
 }
 
@@ -30,6 +30,52 @@ function formatBorrowWindow(item) {
     return `${formatScheduledTime(item.available_from)} – ${formatScheduledTime(item.return_by)}`;
 }
 
+let refreshVisibleActivity = null;
+
+function renderActivityNotificationBadge(count) {
+    const badge = document.getElementById("activityNotificationBadge");
+    const link = document.querySelector(".nav-activity-link");
+    if (!badge || !link) return;
+    const unreadCount = Math.max(0, Number(count) || 0);
+    badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
+    badge.hidden = unreadCount === 0;
+    link.setAttribute(
+        "aria-label",
+        unreadCount ? `Requests & Returns, ${unreadCount} unread notifications` : "Requests & Returns"
+    );
+}
+
+function initActivityNotifications() {
+    let previousCount = null;
+    let hasLoggedError = false;
+
+    async function refreshCount() {
+        try {
+            const result = await apiRequest("/api/my/notifications/unread-count");
+            let count = Number(result.count) || 0;
+            if (previousCount !== null && count > previousCount &&
+                window.location.pathname.endsWith("/activity.html") && refreshVisibleActivity) {
+                if (await refreshVisibleActivity()) count = 0;
+            }
+            renderActivityNotificationBadge(count);
+            previousCount = count;
+        } catch (error) {
+            if (!hasLoggedError) {
+                console.error("Could not load Requests & Returns notifications:", error);
+                hasLoggedError = true;
+            }
+        }
+    }
+
+    refreshCount();
+    window.setInterval(() => {
+        if (document.visibilityState === "visible") refreshCount();
+    }, 30000);
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") refreshCount();
+    });
+}
+
 function setNavigation(user) {
     const nav = document.querySelector(".nav-links");
     if (!nav) return;
@@ -39,7 +85,7 @@ function setNavigation(user) {
     if (user) {
         if (user.role === "user") {
             links.push('<li><a href="post.html" class="nav-link nav-btn">+ Post an Item</a></li>');
-            links.push('<li><a href="activity.html" class="nav-link">Requests &amp; Returns</a></li>');
+            links.push('<li><a href="activity.html" class="nav-link nav-activity-link">Requests &amp; Returns<span class="notification-badge" id="activityNotificationBadge" aria-hidden="true" hidden></span></a></li>');
         }
         links.push('<li class="nav-spacer" aria-hidden="true"></li>');
         if (user.role === "admin") {
@@ -66,6 +112,7 @@ function setNavigation(user) {
         links.push('<li><a href="register.html" class="nav-link nav-btn">Create account</a></li>');
     }
     nav.innerHTML = links.join("");
+    if (user && user.role === "user") initActivityNotifications();
 
     const accountTrigger = document.getElementById("accountTrigger");
     const accountDropdown = document.getElementById("accountDropdown");
@@ -304,6 +351,68 @@ function initLogin() {
     });
 }
 
+function initForgotPassword() {
+    const form = document.getElementById("forgotPasswordForm");
+    if (!form) return;
+    const message = document.getElementById("formMessage");
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = form.querySelector('button[type="submit"]');
+        button.disabled = true;
+        try {
+            const result = await apiRequest("/api/auth/forgot-password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(Object.fromEntries(new FormData(form)))
+            });
+            showFormMessage(message, result.message, true);
+            form.reset();
+        } catch (error) {
+            showFormMessage(message, error.message);
+        } finally {
+            button.disabled = false;
+        }
+    });
+}
+
+function initResetPassword() {
+    const form = document.getElementById("resetPasswordForm");
+    if (!form) return;
+    const message = document.getElementById("formMessage");
+    const token = new URLSearchParams(window.location.hash.slice(1)).get("token") || "";
+    if (!token) {
+        showFormMessage(message, "This password reset link is missing or invalid. Request a new one.");
+        form.hidden = true;
+        return;
+    }
+    window.history.replaceState({}, "", window.location.pathname);
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const values = Object.fromEntries(new FormData(form));
+        if (values.newPassword !== values.confirmPassword) {
+            showFormMessage(message, "The new passwords do not match.");
+            return;
+        }
+
+        const button = form.querySelector('button[type="submit"]');
+        button.disabled = true;
+        try {
+            const result = await apiRequest("/api/auth/reset-password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ token, newPassword: values.newPassword })
+            });
+            showFormMessage(message, result.message, true);
+            form.hidden = true;
+        } catch (error) {
+            showFormMessage(message, error.message);
+        } finally {
+            button.disabled = false;
+        }
+    });
+}
+
 function initRegister() {
     const form = document.getElementById("registerForm");
     if (!form) return;
@@ -370,6 +479,7 @@ async function initCalendarSettings() {
     const disconnect = document.getElementById("disconnectCalendarButton");
     const query = new URLSearchParams(window.location.search);
     const result = query.get("calendar");
+    let emailSenderAuthorizationRequired = false;
     const resultMessages = {
         connected: "Google Calendar connected. Accepted borrowing requests will be added to this calendar.",
         cancelled: "Google Calendar connection was cancelled.",
@@ -391,13 +501,26 @@ async function initCalendarSettings() {
             disconnect.hidden = true;
             return;
         }
-        connect.hidden = calendar.connected;
+        emailSenderAuthorizationRequired = calendar.emailSenderAuthorizationRequired;
+        connect.hidden = calendar.connected && !emailSenderAuthorizationRequired;
         disconnect.hidden = !calendar.connected;
+        connect.textContent = emailSenderAuthorizationRequired
+            ? calendar.connected
+                ? "Reconnect to enable Gmail notifications"
+                : "Connect Google for Gmail notifications"
+            : "Connect Google Calendar";
         if (calendar.connected) {
             status.textContent = `Connected to ${calendar.email}. Accepted borrowing periods will be added to this calendar.`;
+            if (calendar.emailSenderAuthorizationRequired) {
+                status.textContent += " Reconnect and grant Gmail send access to enable BorrowBox email notifications.";
+            } else if (calendar.emailSenderAuthorized) {
+                status.textContent += " The administrator's connected Gmail sends BorrowBox email notifications.";
+            }
             status.className = "calendar-note calendar-note-success";
         } else if (!resultMessages[result]) {
-            status.textContent = "Connect the Google account where you want accepted borrowing periods added.";
+            status.textContent = emailSenderAuthorizationRequired
+                ? "Connect the administrator's Google account to authorize Gmail notifications."
+                : "Connect the Google account where you want accepted borrowing periods added.";
             status.className = "calendar-note";
         }
     } catch (error) {
@@ -410,7 +533,11 @@ async function initCalendarSettings() {
             const response = await apiRequest("/api/calendar/connection", { method: "DELETE" });
             status.textContent = response.message;
             status.className = "calendar-note";
+            emailSenderAuthorizationRequired = response.emailSenderAuthorizationRequired;
             connect.hidden = false;
+            connect.textContent = emailSenderAuthorizationRequired
+                ? "Connect Google for Gmail notifications"
+                : "Connect Google Calendar";
             disconnect.hidden = true;
         } catch (error) {
             showFormMessage(status, error.message);
@@ -424,6 +551,8 @@ function initAdmin() {
     const container = document.getElementById("adminContent");
     if (!container) return;
     const message = document.getElementById("adminMessage");
+    const testModeToggle = document.getElementById("testModeToggle");
+    const testModeStatus = document.getElementById("testModeStatus");
 
     function renderTableRows(rows, columns, emptyMessage) {
         if (!rows.length) return `<tr><td colspan="${columns}" class="table-empty">${emptyMessage}</td></tr>`;
@@ -481,7 +610,45 @@ function initAdmin() {
         );
     }
 
+    async function loadTestMode() {
+        testModeToggle.disabled = true;
+        try {
+            const result = await apiRequest("/api/admin/settings/test-mode");
+            testModeToggle.checked = result.enabled;
+            testModeStatus.textContent = result.enabled
+                ? "Enabled: borrowing requests and owner approvals do not require Google Calendar."
+                : "Disabled: borrowers and owners need connected Google Calendar accounts for borrowing.";
+        } catch (error) {
+            testModeStatus.textContent = error.message;
+        } finally {
+            testModeToggle.disabled = false;
+        }
+    }
+
+    testModeToggle.addEventListener("change", async () => {
+        const enabled = testModeToggle.checked;
+        testModeToggle.disabled = true;
+        testModeStatus.textContent = "Saving test mode setting...";
+        try {
+            const result = await apiRequest("/api/admin/settings/test-mode", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ enabled })
+            });
+            testModeToggle.checked = result.enabled;
+            testModeStatus.textContent = result.enabled
+                ? "Enabled: borrowing requests and owner approvals do not require Google Calendar."
+                : "Disabled: borrowers and owners need connected Google Calendar accounts for borrowing.";
+        } catch (error) {
+            testModeToggle.checked = !enabled;
+            testModeStatus.textContent = error.message;
+        } finally {
+            testModeToggle.disabled = false;
+        }
+    });
+
     loadOverview().catch((error) => showFormMessage(message, error.message));
+    loadTestMode();
 }
 
 function initActivity() {
@@ -549,12 +716,29 @@ function initActivity() {
                 : '<tr><td colspan="5" class="table-empty">You have not requested any items yet.</td></tr>';
             message.textContent = "";
             message.style.display = "none";
+            renderActivityNotificationBadge(0);
+            return true;
         } catch (error) {
             incomingBody.innerHTML = '<tr><td colspan="5" class="table-empty">Could not load listing requests.</td></tr>';
             borrowedBody.innerHTML = '<tr><td colspan="5" class="table-empty">Could not load borrowing activity.</td></tr>';
             showFormMessage(message, error.message);
             retryButton.hidden = false;
+            return false;
         }
+    }
+
+    refreshVisibleActivity = async () => {
+        const loaded = await loadActivity();
+        return loaded;
+    };
+    const activityLink = document.querySelector(".nav-activity-link");
+    if (activityLink) {
+        activityLink.addEventListener("click", (event) => {
+            if (window.location.pathname.endsWith("/activity.html")) {
+                event.preventDefault();
+                loadActivity();
+            }
+        });
     }
 
     retryButton.addEventListener("click", loadActivity);
@@ -602,6 +786,8 @@ async function bootstrap() {
 
     const pathname = window.location.pathname;
     const authPage = pathname.endsWith("/login.html") || pathname.endsWith("/register.html");
+    const passwordRecoveryPage = pathname.endsWith("/forgot-password.html") ||
+        pathname.endsWith("/reset-password.html");
     let user = null;
     try {
         user = (await apiRequest("/api/auth/me")).user;
@@ -610,7 +796,7 @@ async function bootstrap() {
     }
     setNavigation(user);
 
-    if (!authPage && !user) {
+    if (!authPage && !passwordRecoveryPage && !user) {
         const current = `${pathname.split("/").pop()}${window.location.search}`;
         window.location.href = `login.html?next=${encodeURIComponent(current)}`;
         return;
@@ -628,6 +814,8 @@ async function bootstrap() {
     initDetails();
     initPostForm();
     initLogin();
+    initForgotPassword();
+    initResetPassword();
     initRegister();
     initSettings();
     initCalendarSettings();

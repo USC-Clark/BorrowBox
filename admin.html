@@ -20,6 +20,16 @@
         <p class="page-subtitle">Monitor borrower accounts, item listings, and borrowing requests.</p>
       </div>
       <div id="adminMessage" class="alert" style="display:none" role="status"></div>
+      <section class="admin-section test-mode-section" aria-labelledby="testModeTitle">
+        <h2 class="section-title" id="testModeTitle">Borrowing test mode</h2>
+        <p class="page-subtitle">When enabled, borrowers and owners can test the request and return workflow without requiring Google Calendar connections. If Calendar is configured, the borrower is connected, and the listing has scheduled dates, approval still adds the event; otherwise the workflow continues without one. Email notifications work when configured.</p>
+        <label class="test-mode-toggle" for="testModeToggle">
+          <input type="checkbox" id="testModeToggle" role="switch">
+          <span class="test-mode-switch" aria-hidden="true"></span>
+          <span>Enable borrowing test mode</span>
+        </label>
+        <p id="testModeStatus" class="table-muted" role="status">Loading test mode setting...</p>
+      </section>
       <section class="stats-grid" aria-label="Platform totals">
         <article class="stat-card"><span class="stat-label">Borrowers</span><strong id="borrowerCount">—</strong></article>
         <article class="stat-card"><span class="stat-label">Items</span><strong id="itemCount">—</strong></article>

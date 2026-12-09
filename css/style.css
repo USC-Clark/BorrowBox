@@ -129,6 +129,31 @@ a:hover {
   transition: all 0.15s ease;
 }
 
+.nav-activity-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.notification-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.notification-badge[hidden] {
+  display: none;
+}
+
 .nav-link:hover {
   color: var(--color-primary);
   background-color: var(--color-tag-bg);
@@ -677,6 +702,74 @@ a:hover {
 
 .admin-section {
   margin-bottom: 2rem;
+}
+
+.test-mode-section {
+  padding: 1.25rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.test-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.test-mode-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.test-mode-switch {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 3rem;
+  height: 1.75rem;
+  background: var(--color-border-hover);
+  border-radius: 999px;
+  transition: background-color 0.2s ease;
+}
+
+.test-mode-switch::before {
+  position: absolute;
+  top: 0.2rem;
+  left: 0.2rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  background: var(--color-surface);
+  border-radius: 50%;
+  box-shadow: var(--shadow-sm);
+  content: "";
+  transition: transform 0.2s ease;
+}
+
+.test-mode-toggle input:checked + .test-mode-switch {
+  background: var(--color-primary);
+}
+
+.test-mode-toggle input:checked + .test-mode-switch::before {
+  transform: translateX(1.25rem);
+}
+
+.test-mode-toggle input:focus-visible + .test-mode-switch {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+.test-mode-toggle input:disabled + .test-mode-switch {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.test-mode-section #testModeStatus {
+  margin: 0.6rem 0 0;
 }
 
 .admin-section .section-title {
