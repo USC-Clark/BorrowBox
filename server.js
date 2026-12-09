@@ -409,22 +409,6 @@ async function initializeDatabase() {
         connectionLimit: 10,
         queueLimit: 0
     });
-    await bootstrap.query(
-        `CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
-    );
-    await bootstrap.end();
-
-    db = mysql.createPool({
-        host: DB_HOST,
-        port: DB_PORT,
-        user: DB_USER,
-        password: DB_PASSWORD,
-        database: DB_NAME,
-        dateStrings: true,
-        waitForConnections: true,
-        connectionLimit: 10,
-        queueLimit: 0
-    });
 
     await db.query(`
         CREATE TABLE IF NOT EXISTS users (
